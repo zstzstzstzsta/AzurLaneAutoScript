@@ -1,0 +1,39 @@
+name: Sync Upstream (Auto Rebase)
+
+on:
+  schedule:
+    # Run daily at 03:00 CST (19:00 UTC), 50 minutes before Alas AutoRestartTime (03:50)
+    - cron: '0 19 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  auto-rebase:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Fork
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: master
+
+      - name: Configure Git
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: Fetch and Rebase Upstream
+        run: |
+          git remote add upstream https://github.com/LmeSzinc/AzurLaneAutoScript.git
+          git fetch upstream master
+          if ! git rebase upstream/master; then
+            echo "::error::Rebase conflict detected against LmeSzinc/AzurLaneAutoScript! Aborting rebase."
+            git rebase --abort
+            exit 1
+          fi
+
+      - name: Force Push Rebased Branch
+        run: |
+          git push --force-with-lease origin master
