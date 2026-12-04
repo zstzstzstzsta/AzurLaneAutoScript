@@ -51,7 +51,7 @@ class CounterOcr(Ocr):
                     continue
 
                 parts = i.split('/')
-                if len(parts) != 2:
+                if len(parts) != 2 or not all(p.isdigit() for p in parts):
                     logger.warning(f'Invalid counter format: {i}')
                     parsed.append([0, 0])
                     continue
@@ -64,7 +64,7 @@ class CounterOcr(Ocr):
                 return [0, 0]
 
             parts = result_list.split('/')
-            if len(parts) != 2:
+            if len(parts) != 2 or not all(p.isdigit() for p in parts):
                 logger.warning(f'Invalid counter format: {result_list}')
                 return [0, 0]
 
