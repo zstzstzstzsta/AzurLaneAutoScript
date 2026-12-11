@@ -26,6 +26,7 @@ class AzurLaneAutoScript:
         # Failure count of tasks
         # Key: str, task name, value: int, failure count
         self.failure_record = {}
+        self._jmbq_switcher = None
 
     @cached_property
     def config(self):
@@ -62,11 +63,32 @@ class AzurLaneAutoScript:
             logger.exception(e)
             exit(1)
 
+    def _ensure_jmbq_profile(self, profile, force=False):
+        if self.device.package != 'com.hkmanjuu.azurlane.gp':
+            return
+        if self._jmbq_switcher is None:
+            from module.jmbq_switcher import JmbqSwitcher
+            self._jmbq_switcher = JmbqSwitcher()
+        self._jmbq_switcher.ensure_profile(self.device, profile, force=force)
+
     def run(self, command, skip_first_screenshot=False):
         try:
             if not skip_first_screenshot:
                 self.device.screenshot()
-            self.__getattribute__(command)()
+            if command in ('restart', 'start', 'goto_main', 'benchmark', 'game_manager'):
+                self.__getattribute__(command)()
+            elif command == 'exercise':
+                self._ensure_jmbq_profile('pvp', force=True)
+                try:
+                    self.__getattribute__(command)()
+                finally:
+                    try:
+                        self._ensure_jmbq_profile('normal', force=True)
+                    except Exception as e:
+                        logger.warning(f'[JMBQ] Failed to restore normal profile after exercise: {e}')
+            else:
+                self._ensure_jmbq_profile('normal', force=False)
+                self.__getattribute__(command)()
             return True
         except TaskEnd:
             return True
