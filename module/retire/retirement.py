@@ -7,6 +7,7 @@ from module.handler.assets import AUTO_SEARCH_MAP_OPTION_OFF, AUTO_SEARCH_MAP_OP
 from module.logger import logger
 from module.retire.assets import *
 from module.retire.enhancement import Enhancement
+from module.retire.equip_disassemble import handle_equip_cancel_popup, handle_equip_disassemble_confirm
 from module.retire.scanner import ShipScanner
 from module.retire.setting import QuickRetireSettingHandler
 from module.ui.scroll import Scroll
@@ -83,6 +84,8 @@ class Retirement(Enhancement, QuickRetireSettingHandler):
         """
         logger.info('Retirement confirm')
         executed = False
+        clicked_equip_rarities = set()
+        pending_equip_cancel = False
         for button in [SHIP_CONFIRM, SHIP_CONFIRM_2, EQUIP_CONFIRM, EQUIP_CONFIRM_2, GET_ITEMS_1, SR_SSR_CONFIRM]:
             self.interval_clear(button)
         self.popup_interval_clear()
@@ -139,17 +142,32 @@ class Retirement(Enhancement, QuickRetireSettingHandler):
                 self.device.click(SHIP_CONFIRM)
                 continue
             # Equip confirm
-            if self.appear_then_click(EQUIP_CONFIRM, offset=(30, 30), interval=2):
+            if pending_equip_cancel and handle_equip_cancel_popup(self):
+                pending_equip_cancel = False
+                executed = True
+                self.interval_reset([EQUIP_CONFIRM, EQUIP_CONFIRM_2])
                 continue
             if self.appear_then_click(EQUIP_CONFIRM_2, offset=(30, 30), interval=2):
                 self.interval_clear(GET_ITEMS_1)
+                clicked_equip_rarities.clear()
+                pending_equip_cancel = False
                 executed = True
                 continue
+            if self.appear(EQUIP_CONFIRM, offset=(30, 30)):
+                action = handle_equip_disassemble_confirm(self, clicked_equip_rarities)
+                if action == 'selected':
+                    continue
+                if action == 'cancelled':
+                    pending_equip_cancel = True
+                    continue
+                if self.appear_then_click(EQUIP_CONFIRM, offset=(30, 30), interval=2):
+                    continue
             # Get items
             if self.appear(GET_ITEMS_1, offset=(30, 30), interval=2):
                 self.device.click(GET_ITEMS_1_RETIREMENT_SAVE)
                 self.interval_reset(SHIP_CONFIRM)
                 # equipment confirms are the next to appear
+                clicked_equip_rarities.clear()
                 self.interval_clear([EQUIP_CONFIRM, EQUIP_CONFIRM_2])
                 continue
 

@@ -7,6 +7,7 @@ from module.equipment.equipment import Equipment
 from module.logger import logger
 from module.ocr.ocr import DigitCounter
 from module.retire.assets import *
+from module.retire.equip_disassemble import handle_equip_cancel_popup, handle_equip_disassemble_confirm
 from module.ui.scroll import Scroll
 from module.ui.setting import Setting
 from module.ui.switch import Switch
@@ -82,6 +83,8 @@ class Dock(Equipment):
     def dock_filter_enter(self):
         logger.info('Dock filter enter')
         self.interval_clear(DOCK_CHECK)
+        clicked_equip_rarities = set()
+        pending_equip_cancel = False
         for _ in self.loop():
             if self.appear(DOCK_FILTER_CONFIRM, offset=(20, 60)):
                 break
@@ -90,14 +93,28 @@ class Dock(Equipment):
                 continue
             # slow popups from last retirement
             # Equip confirm
-            if self.appear_then_click(EQUIP_CONFIRM, offset=(30, 30), interval=2):
+            if pending_equip_cancel and handle_equip_cancel_popup(self):
+                pending_equip_cancel = False
+                self.interval_reset([EQUIP_CONFIRM, EQUIP_CONFIRM_2])
                 continue
             if self.appear_then_click(EQUIP_CONFIRM_2, offset=(30, 30), interval=2):
                 self.interval_clear(GET_ITEMS_1)
+                clicked_equip_rarities.clear()
+                pending_equip_cancel = False
                 continue
+            if self.appear(EQUIP_CONFIRM, offset=(30, 30)):
+                action = handle_equip_disassemble_confirm(self, clicked_equip_rarities)
+                if action == 'selected':
+                    continue
+                if action == 'cancelled':
+                    pending_equip_cancel = True
+                    continue
+                if self.appear_then_click(EQUIP_CONFIRM, offset=(30, 30), interval=2):
+                    continue
             # Get items
             if self.appear(GET_ITEMS_1, offset=(30, 30), interval=2):
                 self.device.click(GET_ITEMS_1_RETIREMENT_SAVE)
+                clicked_equip_rarities.clear()
                 continue
 
     def dock_filter_confirm(self, wait_loading=True, skip_first_screenshot=True):

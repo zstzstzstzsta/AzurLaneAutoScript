@@ -11,6 +11,7 @@ from module.logger import logger
 from module.ocr.ocr import DigitCounter
 from module.retire.assets import *
 from module.retire.dock import Dock
+from module.retire.equip_disassemble import handle_equip_cancel_popup, handle_equip_disassemble_confirm
 from module.ui.assets import BACK_ARROW
 
 VALID_SHIP_TYPES = ['dd', 'ss', 'cl', 'ca', 'bb', 'cv', 'repair', 'others']
@@ -88,20 +89,36 @@ class Enhancement(Dock):
         """
 
         confirm_timer = Timer(1.5, count=3).start()
+        clicked_equip_rarities = set()
+        pending_equip_cancel = False
         while 1:
             if skip_first_screenshot:
                 skip_first_screenshot = False
             else:
                 self.device.screenshot()
 
-            if self.appear_then_click(EQUIP_CONFIRM, offset=(30, 30), interval=3):
+            if pending_equip_cancel and handle_equip_cancel_popup(self):
+                pending_equip_cancel = False
                 confirm_timer.reset()
                 continue
             if self.appear_then_click(EQUIP_CONFIRM_2, offset=(30, 30), interval=3):
+                clicked_equip_rarities.clear()
+                pending_equip_cancel = False
                 confirm_timer.reset()
                 continue
+            if self.appear(EQUIP_CONFIRM, offset=(30, 30)):
+                action = handle_equip_disassemble_confirm(self, clicked_equip_rarities)
+                if action in ('selected', 'cancelled'):
+                    if action == 'cancelled':
+                        pending_equip_cancel = True
+                    confirm_timer.reset()
+                    continue
+                if self.appear_then_click(EQUIP_CONFIRM, offset=(30, 30), interval=3):
+                    confirm_timer.reset()
+                    continue
             if self.appear(GET_ITEMS_1, interval=2):
                 self.device.click(GET_ITEMS_1_RETIREMENT_SAVE)
+                clicked_equip_rarities.clear()
                 self.interval_reset(ENHANCE_CONFIRM)
                 confirm_timer.reset()
                 continue
