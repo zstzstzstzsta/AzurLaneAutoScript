@@ -10,6 +10,7 @@ import module.config.server as server
 from module.base.timer import Timer
 from module.base.utils import color_similarity_2d, crop
 from module.handler.assets import *
+from module.handler.tw_fb_login import handle_tw_facebook_login
 from module.logger import logger
 from module.map.assets import *
 from module.ui.assets import *
@@ -82,6 +83,9 @@ class LoginHandler(UI):
                 continue
             if server.server == 'cn' and not login_success:
                 if self.handle_cn_user_agreement():
+                    continue
+            if server.server == 'tw' and not login_success:
+                if handle_tw_facebook_login(self):
                     continue
             # Player return
             if self.appear_then_click(LOGIN_RETURN_SIGN, offset=(30, 30), interval=5):
