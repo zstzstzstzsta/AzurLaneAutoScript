@@ -153,6 +153,11 @@ def handle_tw_facebook_login(main) -> bool:
     elif state == 'oauth_continue':
         if _click_with_interval(main, TW_FB_OAUTH_CONTINUE, interval=6):
             logger.info('[TW-FB-Login] Confirming cached Facebook OAuth login')
+            # Give the game plenty of time to finish token exchange without double-clicking login buttons
+            main.interval_reset(TW_FB_LOGIN_BTN, interval=15)
+            main.interval_reset(TW_FB_QUICK_TAB, interval=15)
+            main.interval_reset(TW_FB_AGREE, interval=15)
+            main.interval_reset(Button(area=(0, 0, 1, 1), color=(), button=(0, 0, 1, 1), name='TW_FB_OAUTH_BLOCKED_WARN'), interval=10)
             return True
     elif state == 'oauth_blocked':
         timer = main.get_interval_timer('TW_FB_OAUTH_BLOCKED_WARN', interval=15)
