@@ -57,6 +57,10 @@ class LoginHandler(UI):
                 confirm_timer.reset()
 
             # Login
+            if server.server == 'tw':
+                if handle_tw_facebook_login(self):
+                    login_success = False
+                    continue
             if self.match_template_color(LOGIN_CHECK, offset=(30, 30), interval=5):
                 self.device.click(LOGIN_CHECK)
                 if not login_success:
@@ -83,9 +87,6 @@ class LoginHandler(UI):
                 continue
             if server.server == 'cn' and not login_success:
                 if self.handle_cn_user_agreement():
-                    continue
-            if server.server == 'tw' and not login_success:
-                if handle_tw_facebook_login(self):
                     continue
             # Player return
             if self.appear_then_click(LOGIN_RETURN_SIGN, offset=(30, 30), interval=5):
