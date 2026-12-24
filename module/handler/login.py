@@ -10,7 +10,7 @@ import module.config.server as server
 from module.base.timer import Timer
 from module.base.utils import color_similarity_2d, crop
 from module.handler.assets import *
-from module.handler.tw_fb_login import handle_tw_facebook_login
+from module.handler.tw_fb_login import close_tw_oauth_browser, handle_tw_facebook_login
 from module.logger import logger
 from module.map.assets import *
 from module.ui.assets import *
@@ -173,6 +173,8 @@ class LoginHandler(UI):
 
     def app_stop(self):
         logger.hr('App stop')
+        if server.server == 'tw':
+            close_tw_oauth_browser(self)
         self.device.app_stop()
 
     def app_start(self):
@@ -183,6 +185,8 @@ class LoginHandler(UI):
 
     def app_restart(self):
         logger.hr('App restart')
+        if server.server == 'tw':
+            close_tw_oauth_browser(self)
         self.device.app_stop()
         self.device.app_start()
         self.handle_app_login()
