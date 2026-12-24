@@ -124,6 +124,17 @@ def _click_with_interval(main, button: Button, interval: float, sleep_after: flo
     return True
 
 
+def close_tw_oauth_browser(main) -> None:
+    """
+    Close any leftover Chrome Custom Tab opened by Facebook OAuth so it cannot
+    cover Azur Lane TW across `app_restart()` / `app_stop()`.
+    """
+    try:
+        main.device.adb_shell(['am', 'force-stop', 'com.android.chromium'])
+    except Exception as e:
+        logger.warning(f'[TW-FB-Login] Failed to close com.android.chromium: {e}')
+
+
 def handle_tw_facebook_login(main) -> bool:
     """
     Handle TW login session expiry using cached Facebook OAuth flow.
@@ -164,5 +175,13 @@ def handle_tw_facebook_login(main) -> bool:
         if timer.reached():
             logger.warning('[TW-FB-Login] Facebook OAuth requires manual action (login/2FA/CAPTCHA); not clicking')
             main.interval_reset(Button(area=(0, 0, 1, 1), color=(), button=(0, 0, 1, 1), name='TW_FB_OAUTH_BLOCKED_WARN'), interval=15)
+    elif state == 'none' and image is not None and len(image.shape) >= 3 and image.shape[:2] == (720, 1280):
+        tb_dark = int((image[55:100:20, 250:900:10, :3].max(axis=2) < 60).sum())
+        if tb_dark >= 150:
+            timer = main.get_interval_timer('TW_FB_OAUTH_WAIT_INFO', interval=20)
+            if timer.reached():
+                fb_logo = _blue_count(image, 20, 140, 78, 196, min_b=200, max_r=60, min_g=90, max_g=170)
+                logger.info(f'[TW-FB-Login] Waiting for Facebook Custom Tab to finish loading (tb_dark={tb_dark}, fb_logo={fb_logo})')
+                main.interval_reset(Button(area=(0, 0, 1, 1), color=(), button=(0, 0, 1, 1), name='TW_FB_OAUTH_WAIT_INFO'), interval=20)
 
     return False
