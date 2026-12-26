@@ -525,12 +525,24 @@ class GuildOperations(GuildBase):
         from module.guild.guild_combat import GuildCombat
         az = GuildCombat(self.config, device=self.device)
 
-        if not self._guild_operations_boss_preparation(az):
-            return False
-        az.combat_execute(auto='combat_auto', submarine='every_combat')
-        az.combat_status(expected_end='in_ui')
-        logger.info('Guild Raid Boss has been repelled')
-        return True
+        jmbq = None
+        if getattr(self.device, 'package', None) == 'com.hkmanjuu.azurlane.gp':
+            from module.jmbq_switcher import JmbqSwitcher
+            jmbq = JmbqSwitcher()
+            jmbq.ensure_profile(self.device, 'pvp', force=True)
+        try:
+            if not self._guild_operations_boss_preparation(az):
+                return False
+            az.combat_execute(auto='combat_auto', submarine='every_combat')
+            az.combat_status(expected_end='in_ui')
+            logger.info('Guild Raid Boss has been repelled')
+            return True
+        finally:
+            if jmbq is not None:
+                try:
+                    jmbq.ensure_profile(self.device, 'normal', force=True)
+                except Exception as e:
+                    logger.warning(f'[JMBQ] Failed to restore normal profile after guild boss: {e}')
 
     def _guild_operations_boss_available(self):
         """
