@@ -284,10 +284,35 @@ class FleetPreparation(InfoHandler):
     _TW_HARD_FILTER_RARITY_ALL = (290, 450)
 
     def _tw_slot_occupied(self, img, x, yc):
-        patch = img[max(0, yc - 28):yc + 28, max(0, x - 28):x + 28]
+        # Use upper half of slot to exclude bottom class badges
+        patch = img[max(0, yc - 32):max(0, yc - 2), max(0, x - 28):x + 28]
         if patch.size == 0:
             return False
-        return float(np.mean(np.std(patch, axis=(0, 1)))) > 32.0
+        top_mean = float(np.mean(patch))
+        top_std = float(np.mean(np.std(patch, axis=(0, 1))))
+        return top_mean > 100.0 and top_std > 30.0
+
+    def _tw_hard_clear_fleet(self, fleet_op):
+        main_occ, van_occ, _ = self._tw_hard_slot_counts(fleet_op)
+        if not main_occ and not van_occ:
+            logger.info(f'[TW-Hard] {fleet_op} already empty, skipping clear')
+            return True
+        for attempt in range(2):
+            self.device.click(fleet_op._clear)
+            confirm_timer = Timer(2.5, count=5).start()
+            for _ in self.loop():
+                if self.handle_popup_confirm(str(fleet_op._clear)):
+                    self.device.sleep(0.5)
+                    self.device.screenshot()
+                    break
+                if confirm_timer.reached():
+                    self.device.screenshot()
+                    break
+            main_occ, van_occ, _ = self._tw_hard_slot_counts(fleet_op)
+            if not main_occ and not van_occ:
+                return True
+            logger.warning(f'[TW-Hard] {fleet_op} clear attempt {attempt + 1} left slots main={main_occ}, van={van_occ}')
+        return False
 
     def _tw_hard_slot_counts(self, fleet_op):
         yc = (fleet_op._clear.button[1] + fleet_op._clear.button[3]) // 2
@@ -418,10 +443,13 @@ class FleetPreparation(InfoHandler):
             if not fleet_op.is_hard():
                 continue
             if not need:
-                if fleet_op.allow() and fleet_op.in_use():
-                    logger.info(f'[TW-Hard] Clearing unused fleet {fleet_op}')
-                    fleet_op.clear()
-                    self.device.screenshot()
+                if fleet_op.allow():
+                    m_u, v_u, _ = self._tw_hard_slot_counts(fleet_op)
+                    if m_u or v_u:
+                        logger.info(f'[TW-Hard] Clearing unused fleet {fleet_op} (main={m_u}, van={v_u})')
+                        self._tw_hard_clear_fleet(fleet_op)
+                    else:
+                        logger.info(f'[TW-Hard] Unused fleet {fleet_op} already empty')
                 continue
 
             main_occ, van_occ, yc = self._tw_hard_slot_counts(fleet_op)
@@ -434,9 +462,7 @@ class FleetPreparation(InfoHandler):
             try:
                 if main_occ or van_occ:
                     logger.info(f'[TW-Hard] Clearing {fleet_op} to rebuild 1+1 low-cost')
-                    fleet_op.clear()
-                    self.device.sleep(0.4)
-                    self.device.screenshot()
+                    self._tw_hard_clear_fleet(fleet_op)
                     _, _, yc = self._tw_hard_slot_counts(fleet_op)
 
                 ok_m = self._tw_hard_pick_lowest_ship((self._TW_HARD_SLOT_XS[0], yc))
