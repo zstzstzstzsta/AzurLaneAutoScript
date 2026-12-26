@@ -277,6 +277,209 @@ class FleetPreparation(InfoHandler):
     map_fleet_checked = False
     map_is_hard_mode = False
 
+    _TW_HARD_SLOT_XS = (433, 536, 638, 749, 851, 953)
+    _TW_HARD_PICKER_CONFIRM = (1070, 675)
+    _TW_HARD_FILTER_SORT_LEVEL = (438, 58)
+    _TW_HARD_FILTER_RARITY_COMMON = (438, 450)
+    _TW_HARD_FILTER_RARITY_ALL = (290, 450)
+
+    def _tw_slot_occupied(self, img, x, yc):
+        patch = img[max(0, yc - 28):yc + 28, max(0, x - 28):x + 28]
+        if patch.size == 0:
+            return False
+        return float(np.mean(np.std(patch, axis=(0, 1)))) > 32.0
+
+    def _tw_hard_slot_counts(self, fleet_op):
+        yc = (fleet_op._clear.button[1] + fleet_op._clear.button[3]) // 2
+        img = self.device.image
+        main_occ = [i for i in range(3) if self._tw_slot_occupied(img, self._TW_HARD_SLOT_XS[i], yc)]
+        van_occ = [i for i in range(3, 6) if self._tw_slot_occupied(img, self._TW_HARD_SLOT_XS[i], yc)]
+        return main_occ, van_occ, yc
+
+    def _tw_card_is_npc(self, img, x0, y0):
+        # NPC badge sits in top-left of card with glowing pink/magenta pixels
+        crop = img[y0 + 22:y0 + 48, x0 + 5:x0 + 65]
+        if crop.size == 0:
+            return False
+        r = crop[:, :, 0].astype(np.int16)
+        g = crop[:, :, 1].astype(np.int16)
+        b = crop[:, :, 2].astype(np.int16)
+        pink = int(np.sum((r > 170) & (b > 140) & (g < 150)))
+        return pink >= 25
+
+    def _tw_card_has_ship(self, img, x0, y0):
+        patch = img[y0 + 30:y0 + 165, x0 + 15:x0 + 123]
+        if patch.size == 0:
+            return False
+        return float(np.std(patch)) > 18.0
+
+    def _tw_hard_pick_lowest_ship(self, slot_xy):
+        from module.retire.assets import (
+            DOCK_CHECK, DOCK_EMPTY, DOCK_FILTER, DOCK_FILTER_CONFIRM,
+            SORT_ASC, SORT_DESC, SORTING_CLICK,
+        )
+        from module.retire.dock import CARD_GRIDS
+
+        # Open Dock picker by clicking empty slot
+        self.device.click(Button(
+            area=(slot_xy[0] - 12, slot_xy[1] - 12, slot_xy[0] + 12, slot_xy[1] + 12),
+            color=(), button=(slot_xy[0] - 12, slot_xy[1] - 12, slot_xy[0] + 12, slot_xy[1] + 12),
+            name='TW_HARD_SLOT'
+        ))
+        open_timer = Timer(5, count=10).start()
+        for _ in self.loop():
+            if self.appear(DOCK_CHECK, offset=(20, 20)):
+                break
+            if open_timer.reached():
+                logger.warning('[TW-Hard] Dock picker did not open')
+                return False
+
+        # Open filter modal -> sort=level, rarity=common
+        self.device.click(DOCK_FILTER)
+        f_timer = Timer(4, count=8).start()
+        for _ in self.loop():
+            if self.appear(DOCK_FILTER_CONFIRM, offset=(20, 60)):
+                break
+            if f_timer.reached():
+                logger.warning('[TW-Hard] Filter modal did not open')
+                break
+        if self.appear(DOCK_FILTER_CONFIRM, offset=(20, 60)):
+            # Double-tap level in case attribute dropdown is open
+            self.device.sleep(0.2)
+            self.device.adb_shell(['input', 'tap', str(self._TW_HARD_FILTER_SORT_LEVEL[0]), str(self._TW_HARD_FILTER_SORT_LEVEL[1])])
+            self.device.sleep(0.3)
+            self.device.adb_shell(['input', 'tap', str(self._TW_HARD_FILTER_RARITY_COMMON[0]), str(self._TW_HARD_FILTER_RARITY_COMMON[1])])
+            self.device.sleep(0.3)
+            self.device.click(DOCK_FILTER_CONFIRM)
+            self.device.sleep(1.0)
+            self.device.screenshot()
+
+        # Ensure Ascending sort (lowest level first ~ lowest oil cost)
+        if self.appear(SORT_DESC, offset=(15, 15)) and not self.appear(SORT_ASC, offset=(15, 15)):
+            self.device.click(SORTING_CLICK)
+            self.device.sleep(1.0)
+            self.device.screenshot()
+
+        # Fallback to rarity=all if no Common ships available for this slot type
+        if self.appear(DOCK_EMPTY):
+            logger.info('[TW-Hard] No Common ships for slot, falling back to rarity=all')
+            self.device.click(DOCK_FILTER)
+            self.device.sleep(0.8)
+            self.device.screenshot()
+            if self.appear(DOCK_FILTER_CONFIRM, offset=(20, 60)):
+                self.device.adb_shell(['input', 'tap', str(self._TW_HARD_FILTER_RARITY_ALL[0]), str(self._TW_HARD_FILTER_RARITY_ALL[1])])
+                self.device.sleep(0.3)
+                self.device.click(DOCK_FILTER_CONFIRM)
+                self.device.sleep(1.0)
+                self.device.screenshot()
+
+        # Pick first non-NPC occupied card in CARD_GRIDS
+        img = self.device.image
+        chosen = None
+        for btn in CARD_GRIDS.buttons:
+            x0, y0 = btn.area[0], btn.area[1]
+            if not self._tw_card_has_ship(img, x0, y0):
+                continue
+            if self._tw_card_is_npc(img, x0, y0):
+                logger.info(f'[TW-Hard] Skipping NPC card at ({x0}, {y0})')
+                continue
+            chosen = btn
+            break
+        if chosen is None:
+            logger.warning('[TW-Hard] No valid ship card found on page 1')
+            return False
+
+        self.device.click(chosen)
+        self.device.sleep(0.5)
+        cx, cy = self._TW_HARD_PICKER_CONFIRM
+        self.device.adb_shell(['input', 'tap', str(cx), str(cy)])
+        close_timer = Timer(5, count=10).start()
+        for _ in self.loop():
+            if not self.appear(DOCK_CHECK, offset=(20, 20)):
+                break
+            if close_timer.reached():
+                logger.warning('[TW-Hard] Dock picker did not close after confirm')
+                return False
+        self.device.sleep(0.4)
+        self.device.screenshot()
+        return True
+
+    def _tw_hard_prepare_minimal(self, fleet_1, fleet_2, submarine):
+        cmd = self.config.task.command
+        if cmd == 'Hard':
+            need_f1 = fleet_1.is_hard() and (self.config.Hard_HardFleet == 1)
+            need_f2 = fleet_2.is_hard() and (self.config.Hard_HardFleet == 2)
+        else:
+            need_f1 = fleet_1.is_hard() and bool(self.config.Fleet_Fleet1)
+            need_f2 = fleet_2.is_hard() and bool(self.config.Fleet_Fleet2)
+
+        built_any = False
+        for fleet_op, need in ((fleet_1, need_f1), (fleet_2, need_f2)):
+            if not fleet_op.is_hard():
+                continue
+            if not need:
+                if fleet_op.allow() and fleet_op.in_use():
+                    logger.info(f'[TW-Hard] Clearing unused fleet {fleet_op}')
+                    fleet_op.clear()
+                    self.device.screenshot()
+                continue
+
+            main_occ, van_occ, yc = self._tw_hard_slot_counts(fleet_op)
+            logger.info(f'[TW-Hard] {fleet_op} current slots: main={main_occ}, van={van_occ}, yc={yc}')
+            if len(main_occ) == 1 and len(van_occ) == 1:
+                logger.info(f'[TW-Hard] {fleet_op} already 1+1 low-cost, keeping')
+                built_any = True
+                continue
+
+            try:
+                if main_occ or van_occ:
+                    logger.info(f'[TW-Hard] Clearing {fleet_op} to rebuild 1+1 low-cost')
+                    fleet_op.clear()
+                    self.device.sleep(0.4)
+                    self.device.screenshot()
+                    _, _, yc = self._tw_hard_slot_counts(fleet_op)
+
+                ok_m = self._tw_hard_pick_lowest_ship((self._TW_HARD_SLOT_XS[0], yc))
+                ok_v = self._tw_hard_pick_lowest_ship((self._TW_HARD_SLOT_XS[3], yc)) if ok_m else False
+                if ok_m and ok_v:
+                    logger.info(f'[TW-Hard] Built 1+1 low-cost fleet for {fleet_op}')
+                    built_any = True
+                else:
+                    logger.warning(f'[TW-Hard] 1+1 build incomplete (main={ok_m}, van={ok_v}), falling back to 推薦 for {fleet_op}')
+                    self.device.click(fleet_op._advice)
+                    self.device.sleep(1.0)
+                    self.device.screenshot()
+            except Exception as e:
+                logger.warning(f'[TW-Hard] 1+1 build error ({e}), falling back to 推薦 for {fleet_op}')
+                self.device.click(fleet_op._advice)
+                self.device.sleep(1.0)
+                self.device.screenshot()
+
+        self._tw_hard_used_minimal = built_any
+        h1, h2, h3 = fleet_1.is_hard_satisfied(), fleet_2.is_hard_satisfied(), submarine.is_hard_satisfied()
+        logger.info(f'[TW-Hard] Re-checked Hard satisfied: Fleet_1: {h1}, Fleet_2: {h2}, Submarine: {h3}')
+        return h1, h2, h3
+
+    def _tw_hard_fallback_recommend(self):
+        logger.warning('[TW-Hard] 1+1 rejected by server, falling back to 推薦')
+        fleet_1 = FleetOperator(
+            choose=FLEET_1_CHOOSE, advice=FLEET_1_ADVICE, bar=FLEET_1_BAR, clear=FLEET_1_CLEAR,
+            in_use=FLEET_1_IN_USE, hard_satisfied=FLEET_1_HARD_SATIESFIED, main=self)
+        fleet_2 = FleetOperator(
+            choose=FLEET_2_CHOOSE, advice=FLEET_2_ADVICE, bar=FLEET_2_BAR, clear=FLEET_2_CLEAR,
+            in_use=FLEET_2_IN_USE, hard_satisfied=FLEET_2_HARD_SATIESFIED, main=self)
+        cmd = self.config.task.command
+        need_f1 = fleet_1.is_hard() and (self.config.Hard_HardFleet == 1 if cmd == 'Hard' else bool(self.config.Fleet_Fleet1))
+        need_f2 = fleet_2.is_hard() and (self.config.Hard_HardFleet == 2 if cmd == 'Hard' else bool(self.config.Fleet_Fleet2))
+        if need_f1:
+            self.device.click(fleet_1._advice)
+            self.device.sleep(0.8)
+        if need_f2:
+            self.device.click(fleet_2._advice)
+            self.device.sleep(0.8)
+        self._tw_hard_used_minimal = False
+        self.device.screenshot()
+
     def fleet_preparation(self):
         """Change fleets.
 
@@ -322,9 +525,11 @@ class FleetPreparation(InfoHandler):
                 fleet_2.raise_hard_not_satisfied()
             if self.config.Submarine_Fleet:
                 submarine.raise_hard_not_satisfied()
+        elif self.config.SERVER == 'tw' and (h1 is not None or h2 is not None):
+            h1, h2, h3 = self._tw_hard_prepare_minimal(fleet_1, fleet_2, submarine)
 
         # Skip fleet preparation in hard mode
-        self.map_is_hard_mode = h1 or h2 or h3
+        self.map_is_hard_mode = bool(h1 or h2 or h3 or (self.config.SERVER == 'tw' and getattr(self, '_tw_hard_used_minimal', False)))
         if self.map_is_hard_mode:
             logger.info('Hard Campaign. No fleet preparation')
             # Clear submarine if user did not set a submarine fleet

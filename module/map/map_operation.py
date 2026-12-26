@@ -116,6 +116,7 @@ class MapOperation(MysteryHandler, FleetPreparation, Retirement, FastForwardHand
         map_click = 0
         fleet_click = 0
         checked_in_map = False
+        self._tw_hard_used_minimal = False
         self.stage_entrance = button
         entrance_offset = 0
         if self.config.MAP_HAS_MODE_SWITCH:
@@ -139,6 +140,11 @@ class MapOperation(MysteryHandler, FleetPreparation, Retirement, FastForwardHand
                     logger.critical(f"Failed to enter {button}, too many click on {button}")
                     logger.critical("Possible reason #1: You haven't reached the commander level to unlock this stage.")
                     raise RequestHumanTakeover
+                if fleet_click == 2 and self.config.SERVER == 'tw' and getattr(self, '_tw_hard_used_minimal', False):
+                    self._tw_hard_fallback_recommend()
+                    fleet_timer.reset()
+                    campaign_timer.reset()
+                    continue
                 if fleet_click > 5:
                     logger.critical(f"Failed to enter {button}, too many click on FLEET_PREPARATION")
                     logger.critical("Possible reason #1: "

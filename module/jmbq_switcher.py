@@ -23,7 +23,12 @@ PLAN_COORDS = {
     PROFILE_PVP: (325, 18),     # 中路
 }
 TAB_COMMON_COORD = (155, 78)    # 常用
+TAB_OTHER_COORD = (270, 78)     # 其他
 BTN_CLOSE_COORD = (360, 470)    # 关闭窗口
+# Row 6 on 其他 tab (scrolled to top): 移除困难限制
+OTHER_HARD_UNLOCK_Y = 343
+OTHER_HARD_UNLOCK_Y_RANGE = (330, 358)
+OTHER_HARD_UNLOCK_TAP = (355, 343)
 
 # Multiplier label Y coordinates (for InputNum fallback) and SeekBar track Y bands
 MULT_LABEL_YS = (128, 235, 342)
@@ -107,6 +112,47 @@ class JmbqSwitcher:
                 if r > 160 and g < 80 and b < 80:
                     cnt += 1
         return cnt
+
+    @staticmethod
+    def _count_green(px, x1, x2, y1, y2):
+        cnt = 0
+        for x in range(x1, x2):
+            for y in range(y1, y2):
+                r, g, b = px[x, y]
+                if g > 160 and r < 100 and b < 100:
+                    cnt += 1
+        return cnt
+
+    def _ensure_hard_unlock_on(self, device):
+        """Ensure JMBQ 其他 -> 移除困难限制 is ON when running normal profile."""
+        self._adb_tap(device, *TAB_OTHER_COORD)
+        time.sleep(0.35)
+        device.adb_shell(['input', 'swipe', '200', '160', '200', '380', '250'])
+        time.sleep(0.35)
+        y1, y2 = OTHER_HARD_UNLOCK_Y_RANGE
+        for attempt in range(2):
+            img = self._grab_screen(device)
+            px = img.load()
+            other_red = self._count_red(px, 240, 300, 60, 95)
+            if other_red < 30:
+                logger.warning(f'[JMBQ] 其他 tab not selected (other_red={other_red}), retrying tap')
+                self._adb_tap(device, *TAB_OTHER_COORD)
+                time.sleep(0.6)
+                continue
+            on_green = self._count_green(px, 355, 428, y1, y2)
+            off_red = self._count_red(px, 280, 350, y1, y2)
+            logger.info(f'[JMBQ] hard_unlock check: on_green={on_green}, off_red={off_red}')
+            if on_green >= 80 and off_red < 30:
+                logger.info('[JMBQ] Verified 移除困难限制 = ON')
+                return True
+            if off_red >= 80 and on_green < 30:
+                logger.info('[JMBQ] Toggling 移除困难限制 ON')
+                self._adb_tap(device, *OTHER_HARD_UNLOCK_TAP)
+                time.sleep(0.5)
+                continue
+            logger.warning(f'[JMBQ] Unexpected 移除困难限制 pixels (green={on_green}, red={off_red}), leaving untouched')
+            return False
+        return False
 
     @staticmethod
     def _seekbars_active(px, x_pos=100):
@@ -227,6 +273,11 @@ class JmbqSwitcher:
                     time.sleep(0.4)
                     self._input_multipliers(device, PROFILES[profile])
                     ok, reason = self._verify_menu_state(device, profile)
+
+                if ok and profile == PROFILE_NORMAL:
+                    self._ensure_hard_unlock_on(device)
+                    self._adb_tap(device, *TAB_COMMON_COORD)
+                    time.sleep(0.25)
 
                 self._close_menu(device)
                 if ok:
