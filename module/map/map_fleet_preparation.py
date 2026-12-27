@@ -322,8 +322,8 @@ class FleetPreparation(InfoHandler):
         return main_occ, van_occ, yc
 
     def _tw_card_is_npc(self, img, x0, y0):
-        # NPC badge sits in top-left of card with glowing pink/magenta pixels
-        crop = img[y0 + 22:y0 + 48, x0 + 5:x0 + 65]
+        # NPC badge sits in top-left of card (shifted down when mood badge is shown)
+        crop = img[y0 + 20:y0 + 95, x0 + 5:x0 + 70]
         if crop.size == 0:
             return False
         r = crop[:, :, 0].astype(np.int16)
@@ -331,6 +331,14 @@ class FleetPreparation(InfoHandler):
         b = crop[:, :, 2].astype(np.int16)
         pink = int(np.sum((r > 170) & (b > 140) & (g < 150)))
         return pink >= 25
+
+    def _tw_filter_btn_selected(self, img, x, y):
+        # Selected blue filter buttons have strong B - R contrast (e.g. ~[68,125,198])
+        patch = img[max(0, y - 8):y + 8, max(0, x - 30):x + 30]
+        if patch.size == 0:
+            return False
+        mean_rgb = patch.mean(axis=(0, 1))
+        return float(mean_rgb[2] - mean_rgb[0]) > 45.0
 
     def _tw_card_has_ship(self, img, x0, y0):
         patch = img[y0 + 30:y0 + 165, x0 + 15:x0 + 123]
@@ -369,18 +377,27 @@ class FleetPreparation(InfoHandler):
                 logger.warning('[TW-Hard] Filter modal did not open')
                 break
         if self.appear(DOCK_FILTER_CONFIRM, offset=(20, 60)):
-            # Double-tap level in case attribute dropdown is open
-            self.device.sleep(0.2)
-            self.device.adb_shell(['input', 'tap', str(self._TW_HARD_FILTER_SORT_LEVEL[0]), str(self._TW_HARD_FILTER_SORT_LEVEL[1])])
             self.device.sleep(0.3)
-            self.device.adb_shell(['input', 'tap', str(self._TW_HARD_FILTER_RARITY_COMMON[0]), str(self._TW_HARD_FILTER_RARITY_COMMON[1])])
+            self.device.screenshot()
+            f_img = self.device.image
+            lx, ly = self._TW_HARD_FILTER_SORT_LEVEL
+            cx_r, cy_r = self._TW_HARD_FILTER_RARITY_COMMON
+            # Always tap level sort
+            self.device.adb_shell(['input', 'tap', str(lx), str(ly)])
             self.device.sleep(0.3)
+            # Rarity buttons toggle on/off: only tap Common if not already selected
+            if not self._tw_filter_btn_selected(f_img, cx_r, cy_r):
+                self.device.adb_shell(['input', 'tap', str(cx_r), str(cy_r)])
+                self.device.sleep(0.3)
             self.device.click(DOCK_FILTER_CONFIRM)
             self.device.sleep(1.0)
             self.device.screenshot()
 
-        # Ensure Ascending sort (lowest level first ~ lowest oil cost)
-        if self.appear(SORT_DESC, offset=(15, 15)) and not self.appear(SORT_ASC, offset=(15, 15)):
+        # Ensure Ascending sort using brightness comparison of top vs bottom triangle
+        s_img = self.device.image
+        asc_b = float(s_img[22:26, 1014:1019].mean())
+        desc_b = float(s_img[29:33, 1014:1019].mean())
+        if desc_b > asc_b + 5.0 or (self.appear(SORT_DESC, offset=(15, 15)) and not self.appear(SORT_ASC, offset=(15, 15))):
             self.device.click(SORTING_CLICK)
             self.device.sleep(1.0)
             self.device.screenshot()
@@ -427,6 +444,9 @@ class FleetPreparation(InfoHandler):
                 return False
         self.device.sleep(0.4)
         self.device.screenshot()
+        if not self._tw_slot_occupied(self.device.image, slot_xy[0], slot_xy[1]):
+            logger.warning(f'[TW-Hard] Slot at {slot_xy} still empty after pick confirm')
+            return False
         return True
 
     def _tw_hard_prepare_minimal(self, fleet_1, fleet_2, submarine):
