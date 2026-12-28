@@ -395,6 +395,20 @@ class UI(InfoHandler):
             logger.info(f'UI additional: {EVENT_LIST_CHECK} -> {GOTO_MAIN}')
             if self.appear_then_click(GOTO_MAIN, offset=(30, 30), interval=5):
                 return True
+        if self.config.SERVER == 'tw' and self._is_tw_event_list_overlay():
+            t = self.interval_timer.get('TW_EVENT_LIST_CLOSE')
+            if t is None:
+                from module.base.timer import Timer
+                t = Timer(3).start()
+                self.interval_timer['TW_EVENT_LIST_CLOSE'] = t
+                logger.info('UI additional: closing TW available-events overlay at (129, 125)')
+                self.device.adb_shell(['input', 'tap', '129', '125'])
+                return True
+            if t.reached():
+                logger.info('UI additional: closing TW available-events overlay at (129, 125)')
+                self.device.adb_shell(['input', 'tap', '129', '125'])
+                t.reset()
+                return True
         # Monthly pass is about to expire
         if self.appear_then_click(MONTHLY_PASS_NOTICE, offset=(30, 30), interval=3):
             return True
@@ -522,6 +536,19 @@ class UI(InfoHandler):
             return True
 
         return False
+
+    def _is_tw_event_list_overlay(self):
+        img = self.device.image
+        if img is None or img.shape[0] < 200 or img.shape[1] < 1200:
+            return False
+        bb = img[108:142, 108:146]
+        ib = img[108:142, 1135:1170]
+        tt = img[108:140, 148:265]
+        bb_ok = float(bb[:, :, 2].mean() - bb[:, :, 0].mean()) > 40.0
+        ib_ok = float(ib[:, :, 2].mean() - ib[:, :, 0].mean()) > 40.0
+        tt_w = int(((tt[:, :, 0] > 200) & (tt[:, :, 1] > 200) & (tt[:, :, 2] > 200)).sum())
+        hl_diff = float(img[155, 300:1100].mean() - img[148:153, 300:1100].mean())
+        return bb_ok and ib_ok and (tt_w >= 450) and (hl_diff > 20.0)
 
     def ui_additional(self):
         """
